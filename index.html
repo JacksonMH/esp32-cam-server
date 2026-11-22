@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32 Stream</title>
+  <style>
+    body { margin: 0; background: #111; color: #eee; font-family: sans-serif; text-align: center; }
+    img { width: 100%; max-width: 640px; }
+  </style>
+</head>
+<body>
+  <h3 id="status">Connecting...</h3>
+  <img id="video">
+  <script>
+    const ws = new WebSocket('ws://' + location.host);
+    ws.binaryType = 'blob';
+    const img = document.getElementById('video');
+    const status = document.getElementById('status');
+
+    ws.onopen = () => status.textContent = 'Connected, waiting for frames';
+    ws.onclose = () => status.textContent = 'Disconnected';
+    ws.onmessage = (event) => {
+      const oldUrl = img.src;
+      img.src = URL.createObjectURL(event.data);
+      if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+      status.textContent = 'Live';
+    };
+  </script>
+</body>
+</html>
