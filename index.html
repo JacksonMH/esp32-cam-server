@@ -12,7 +12,8 @@
   <h3 id="status">Connecting...</h3>
   <img id="video">
   <script>
-    const ws = new WebSocket('ws://' + location.host);
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+const ws = new WebSocket(proto + '://' + location.host);
     ws.binaryType = 'blob';
     const img = document.getElementById('video');
     const status = document.getElementById('status');
