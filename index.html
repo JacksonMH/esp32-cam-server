@@ -12,20 +12,52 @@
   <h3 id="status">Connecting...</h3>
   <img id="video">
   <script>
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-const ws = new WebSocket(proto + '://' + location.host);
-    ws.binaryType = 'blob';
     const img = document.getElementById('video');
     const status = document.getElementById('status');
 
-    ws.onopen = () => status.textContent = 'Connected, waiting for frames';
-    ws.onclose = () => status.textContent = 'Disconnected';
-    ws.onmessage = (event) => {
-      const oldUrl = img.src;
-      img.src = URL.createObjectURL(event.data);
-      if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
-      status.textContent = 'Live';
-    };
+    function connect() {
+      // Use the saved password, or ask for it
+      let key = null;
+      try { key = localStorage.getItem('viewKey'); } catch (e) {}
+      if (!key) {
+        key = prompt('Enter the viewer password:');
+        if (!key) {
+          status.textContent = 'Password required. Refresh the page to try again.';
+          return;
+        }
+      }
+
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(proto + '://' + location.host + '/?key=' + encodeURIComponent(key));
+      ws.binaryType = 'blob';
+      let opened = false;
+
+      ws.onopen = () => {
+        opened = true;
+        try { localStorage.setItem('viewKey', key); } catch (e) {}
+        status.textContent = 'Connected, waiting for frames';
+      };
+
+      ws.onclose = () => {
+        if (!opened) {
+          // Never connected: wrong password, or the server is still waking up
+          try { localStorage.removeItem('viewKey'); } catch (e) {}
+          status.textContent = 'Could not connect (wrong password, or server waking up). Refresh to try again.';
+        } else {
+          status.textContent = 'Disconnected, retrying...';
+          setTimeout(connect, 3000);
+        }
+      };
+
+      ws.onmessage = (event) => {
+        const oldUrl = img.src;
+        img.src = URL.createObjectURL(event.data);
+        if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+        status.textContent = 'Live';
+      };
+    }
+
+    connect();
   </script>
 </body>
 </html>
