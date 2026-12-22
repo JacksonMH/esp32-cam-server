@@ -48,9 +48,31 @@ const wss = new WebSocket.Server({
   verifyClient: (info) => getRole(info.req) !== null,
 });
 
+// Count open viewer connections (the camera is not counted)
+function viewerCount() {
+  let n = 0;
+  wss.clients.forEach((client) => {
+    if (client.role === 'viewer' && client.readyState === WebSocket.OPEN) n++;
+  });
+  return n;
+}
+
+// Tell the camera how many people are watching
+function tellCam() {
+  const msg = 'viewers:' + viewerCount();
+  wss.clients.forEach((client) => {
+    if (client.role === 'cam' && client.readyState === WebSocket.OPEN) {
+      client.send(msg);
+    }
+  });
+}
+
 wss.on('connection', (ws, req) => {
   ws.role = getRole(req);
-  console.log('Connected:', ws.role);
+  console.log('Connected:', ws.role, '| viewers:', viewerCount());
+
+  // Camera just connected, or a viewer just joined: update the camera
+  tellCam();
 
   ws.on('message', (data, isBinary) => {
     // Only the camera is allowed to send frames
@@ -62,7 +84,10 @@ wss.on('connection', (ws, req) => {
     });
   });
 
-  ws.on('close', () => console.log('Disconnected:', ws.role));
+  ws.on('close', () => {
+    console.log('Disconnected:', ws.role, '| viewers:', viewerCount());
+    tellCam();   // someone left: update the camera
+  });
 });
 
 server.listen(PORT, '0.0.0.0', () => {
