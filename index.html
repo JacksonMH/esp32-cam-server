@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -20,15 +21,23 @@
       font-family: sans-serif;
       text-align: center;
     }
-    img { width: 100%; height: auto; max-height: 85dvh; object-fit: contain; }
+    #status { margin: 12px 0 4px; }
+    #viewers { margin: 0 0 12px; min-height: 1.2em; color: #aaa; }
+    img { width: 100%; height: auto; max-height: 80dvh; object-fit: contain; }
+    img.stale { opacity: 0.35; }   /* last picture, not live */
   </style>
 </head>
 <body>
   <h3 id="status">Connecting...</h3>
+  <p id="viewers"></p>
   <img id="video">
   <script>
   const img = document.getElementById('video');
   const status = document.getElementById('status');
+  const viewers = document.getElementById('viewers');
+
+  let ws = null;
+  let retryTimer = null;
 
   // Tap the status text to enter a different password
   status.onclick = () => {
@@ -36,7 +45,33 @@
     location.reload();
   };
 
+  function notLive(text) {
+    status.textContent = text;
+    img.classList.add('stale');
+  }
+
+  function showFrame(blob) {
+    const oldUrl = img.src;
+    img.src = URL.createObjectURL(blob);
+    if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
+    img.classList.remove('stale');
+    status.textContent = 'Live';
+  }
+
+  // The server sends this whenever a viewer or the camera comes or goes
+  function showStatus(info) {
+    viewers.textContent = info.viewers + (info.viewers === 1 ? ' person' : ' people') + ' watching';
+    if (!info.camera) {
+      notLive('Camera is asleep. Press the doorbell to wake it.');
+    } else if (status.textContent !== 'Live') {
+      notLive('Camera is on, waiting for video...');
+    }
+  }
+
   function connect() {
+    clearTimeout(retryTimer);
+    if (ws || document.hidden) return;
+
     let key = null;
     try { key = localStorage.getItem('viewKey'); } catch (e) {}
     if (!key) {
@@ -49,29 +84,44 @@
     }
 
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(proto + '://' + location.host + '/?key=' + encodeURIComponent(key));
-    ws.binaryType = 'blob';
+    const socket = new WebSocket(proto + '://' + location.host + '/?key=' + encodeURIComponent(key));
+    ws = socket;
     let opened = false;
 
-    ws.onopen = () => {
-      opened = true;
-      status.textContent = 'Connected, waiting for frames';
+    socket.onopen = () => { opened = true; };
+
+    socket.onmessage = (event) => {
+      if (ws !== socket) return;
+      if (typeof event.data === 'string') showStatus(JSON.parse(event.data));
+      else showFrame(event.data);
     };
 
-    ws.onclose = () => {
-      status.textContent = opened
+    socket.onclose = () => {
+      if (ws !== socket) return;   // we closed it ourselves
+      ws = null;
+      viewers.textContent = '';
+      notLive(opened
         ? 'Disconnected, retrying...'
-        : 'Cannot connect, retrying... (tap to re-enter password)';
-      setTimeout(connect, 3000);
-    };
-
-    ws.onmessage = (event) => {
-      const oldUrl = img.src;
-      img.src = URL.createObjectURL(event.data);
-      if (oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl);
-      status.textContent = 'Live';
+        : 'Cannot connect, retrying... (tap to re-enter password)');
+      retryTimer = setTimeout(connect, 3000);
     };
   }
+
+  // Only count as watching while the page is actually on screen. Switching
+  // apps or tabs disconnects, so a forgotten tab can't keep the camera on.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      connect();
+      return;
+    }
+    clearTimeout(retryTimer);
+    if (!ws) return;
+    const old = ws;
+    ws = null;
+    old.close();
+    viewers.textContent = '';
+    notLive('Paused');
+  });
 
   connect();
 </script>
